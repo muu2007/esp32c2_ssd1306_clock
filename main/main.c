@@ -10,11 +10,11 @@
 #include "nvsSerialize.h"
 #include "wifiREST.h"
 #include "OpenMeteo.h"
-#include "OTA.h"
 // #include "ssd1306LVGL.h"
 #include "SSD1306.h"
 #include "adore.h"
 #include "buzzer.h"
+#include "autosleep.h"
 
 /////////////////////////////////////////////////////////////////////////////// tasks
 // static TaskHandle_t task1_handle;
@@ -35,6 +35,8 @@ void openMeteo_task(void* p)
     }
 }
 
+static void checkOTAVersion();
+
 // 1分毎
 void p2pquake_task(void* p)
 {
@@ -42,7 +44,7 @@ void p2pquake_task(void* p)
         if (xSemaphoreTake(xMutex, portMAX_DELAY) == pdTRUE) {
             ESP_LOGI("P2PQuake", "Fetching P2PQuake data...");
             // getP2PQuake();
-            getOTAVersion();
+            checkOTAVersion();
             xSemaphoreGive(xMutex);
         }
         UBaseType_t high_water_mark = uxTaskGetStackHighWaterMark(NULL);
@@ -52,10 +54,11 @@ void p2pquake_task(void* p)
 }
 
 /////////////////////////////////////////////////////////////////////////////// main
-static void (*update)(TickType_t*) = NULL; // 状態をupdate関数で表す
+static void (*update)(/*TickType_t**/) = NULL; // 状態をupdate関数で表す
 static TaskHandle_t main_task_handle = NULL;
 
-static void updateClock(TickType_t *previoustime) {
+
+static void updateClock(/*TickType_t *previoustime*/) {
     memset(ssd1306_canvas + 1, 0, 1024); // clear
     time_t now; time(&now);
     struct tm timeinfo; localtime_r(&now, &timeinfo);
@@ -74,10 +77,10 @@ static void updateClock(TickType_t *previoustime) {
     SSD1306_print(0, 7, (const uint8_t*)buf);
     ESP_ERROR_CHECK(i2c_master_transmit(ssd1306_handle, ssd1306_canvas, sizeof(ssd1306_canvas), 1000)); // taskのpriorityが0だと、描画が遅い。-> 1にしたらそうではなくなった
 
-    vTaskDelayUntil(previoustime, pdMS_TO_TICKS(1000)); // 1秒ごと
+    // vTaskDelayUntil(previoustime, pdMS_TO_TICKS(1000)); // 1秒ごと
 }
 
-static void updateずんだもん(TickType_t *previoustime) {
+static void updateずんだもん(/*TickType_t *previoustime*/) {
     beep(2000, 150);
     // drawZundamon();
     drawAdore();
@@ -86,7 +89,6 @@ static void updateずんだもん(TickType_t *previoustime) {
     // xTaskNotifyGive(main_task_handle); // ずんだもん表示後、すぐに時計表示に戻す
 }
 
-#include "autosleep.h"
 
 static void buttonAction()
 {
@@ -95,11 +97,12 @@ static void buttonAction()
     ESP_LOGI("BUTTON", "Button pressed!");
 }
 
+#include "OTA.h"
+
 // メインタスクは、優先度1で、スタックサイズは3584b(変更可)、core0で実行される
 void app_main(void)
 {
-   	// setenv("TZ", "JST-9", 1); tzset();
-    ESP_LOGI("OTA", "Current OTA version = %u", ota_version);
+   	setenv("TZ", "JST-9", 1); tzset();
     I2C_init();
     check_mac();
     SSD1306_init();
@@ -109,17 +112,19 @@ void app_main(void)
     wifi_init_sta();
     // wifi_scan_guest_and_init_sta(); // 0個になってしまう
     sync_ntp();
-    getOTAVersion(); checkOTAVersion();
+    OTA_self_test();
+    readOTAVersion();
 
     xMutex = xSemaphoreCreateMutex();
     xTaskCreate(openMeteo_task, "openMeteo_task", 6 * 1024, NULL, 0, NULL); // 4kbほどで行ける
-    xTaskCreate(p2pquake_task, "p2pquake_task", 6 * 1024, NULL, 0, NULL);
+    xTaskCreate(p2pquake_task, "p2pquake_task", 8 * 1024, NULL, 0, NULL);
     autosleep_init(buttonAction);
 
     TickType_t previoustime = xTaskGetTickCount();
     update = updateClock;
     main_task_handle = xTaskGetCurrentTaskHandle();
     while (true) {
-        update(&previoustime); // 内部でdelayが入っているので、ここではdelayしない
+        update(/*&previoustime*/); // ~~内部でdelayが入っているので、ここではdelayしない~~
+        vTaskDelayUntil(&previoustime, pdMS_TO_TICKS(1000)); // 1秒ごと
     }
 }
