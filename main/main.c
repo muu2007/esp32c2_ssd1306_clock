@@ -9,9 +9,11 @@
 
 #include "nvsSerialize.h"
 #include "wifiREST.h"
+#include "OpenMeteo.h"
+#include "OTA.h"
 // #include "ssd1306LVGL.h"
 #include "SSD1306.h"
-#include "OpenMeteo.h"
+#include "adore.h"
 #include "buzzer.h"
 
 /////////////////////////////////////////////////////////////////////////////// tasks
@@ -96,7 +98,8 @@ static void buttonAction()
 // メインタスクは、優先度1で、スタックサイズは3584b(変更可)、core0で実行される
 void app_main(void)
 {
-   	setenv("TZ", "JST-9", 1); tzset();
+   	// setenv("TZ", "JST-9", 1); tzset();
+    ESP_LOGI("OTA", "Current OTA version = %u", ota_version);
     I2C_init();
     check_mac();
     SSD1306_init();
@@ -106,6 +109,7 @@ void app_main(void)
     wifi_init_sta();
     // wifi_scan_guest_and_init_sta(); // 0個になってしまう
     sync_ntp();
+    getOTAVersion(); checkOTAVersion();
 
     xMutex = xSemaphoreCreateMutex();
     xTaskCreate(openMeteo_task, "openMeteo_task", 6 * 1024, NULL, 0, NULL); // 4kbほどで行ける
